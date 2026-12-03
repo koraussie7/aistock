@@ -19,6 +19,13 @@ export const config = {
       ? 'http://127.0.0.1:8001'
       : '/api-token'),
   devSecret: localStorage.getItem('devSecret') || '',
+  // moltis 에이전트 gateway 주소. 비어 있으면 기존 백엔드 채팅을 쓴다.
+  // 운영: 같은 도메인의 /agent 리버스 프록시. 로컬: http://127.0.0.1:52745
+  agentBase:
+    localStorage.getItem('agentBase') ||
+    (location.hostname === 'localhost' || location.hostname === '127.0.0.1'
+      ? 'http://127.0.0.1:52745'
+      : ''),
 };
 
 export class ApiError extends Error {

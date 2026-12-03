@@ -3,6 +3,7 @@
 
 import { api, config, demo, ApiError } from './api.js';
 import { VoiceCall } from './voice.js';
+import { MoltisAgent } from './agent.js';
 
 // ── 상태 ─────────────────────────────────────────────────
 const state = {
@@ -11,6 +12,9 @@ const state = {
   killSwitch: false,
   sessionId: null,
   chatLog: [],
+  agent: null,
+  voiceNote: '',
+  chatDirty: false,
   orderDraft: { side: 'buy', symbol: 'TSLA', qty: 1 },
   toastTimer: null,
 };
@@ -363,8 +367,9 @@ function voiceUi() {
 }
 
 function setVoiceNote(text) {
+  state.voiceNote = text || '';
   const el = document.getElementById('voice-note');
-  if (el) el.textContent = text;
+  if (el) el.textContent = state.voiceNote;
 }
 
 async function toggleVoice() {
@@ -382,17 +387,9 @@ async function toggleVoice() {
 
 // ── 뷰: 대화 ─────────────────────────────────────────────
 function viewChat() {
-  const msgs = state.chatLog.length
-    ? state.chatLog
-    : [{ role: 'sys', text: 'AI 트레이딩 비서와 대화하세요. 음성은 마이크 버튼을 누르세요.' }];
-
   return `
     <div class="chat-wrap">
-      <div class="chat-log" id="chat-log">
-        ${msgs.map((m) => m.role === 'error'
-          ? `<div class="msg msg-error"><span class="err-title">알림</span>${esc(m.text)}</div>`
-          : `<div class="msg msg-${m.role}">${esc(m.text)}</div>`).join('')}
-      </div>
+      <div class="chat-log" id="chat-log">${renderChatLog()}</div>
       <div class="chat-input-row">
         <input id="chat-input" class="input" type="text" placeholder="메시지를 입력하세요" autocomplete="off" />
         <button id="btn-send" class="btn btn-primary">전송</button>
@@ -400,6 +397,16 @@ function viewChat() {
       <div class="voice-row">${voiceUi()}</div>
     </div>
   `;
+}
+
+// 대화 로그만 그린다. 전체 뷰를 다시 그릴 때 입력값이 날아가지 않도록 분리했다.
+function renderChatLog() {
+  const msgs = state.chatLog.length
+    ? state.chatLog
+    : [{ role: 'sys', text: 'AI 트레이딩 비서와 대화하세요. 음성은 마이크 버튼을 누르세요.' }];
+  return msgs.map((m) => m.role === 'error'
+    ? `<div class="msg msg-error"><span class="err-title">알림</span>${esc(m.text)}</div>`
+    : `<div class="msg msg-${m.role}${m.pending ? ' msg-pending' : ''}">${esc(m.text)}</div>`).join('');
 }
 
 // ── 렌더 ─────────────────────────────────────────────────
@@ -415,10 +422,31 @@ function render() {
   state.route = currentRoute();
   document.body.classList.toggle('route-chat', state.route === 'chat');
   renderTabs();
-  $('#view').innerHTML = VIEWS[state.route]();
+  // 채팅 탭은 전체를 다시 그리면 입력 중이던 글이 날아승니다.
+  // 대화 탭에서 이미 그려져 있으면 로그만 갱신하고 입력창은 그대로 둔다.
+  const viewEl = $('#view');
+  const log = $('#chat-log');
+  if (state.route === 'chat' && log && viewEl.dataset.route === 'chat') {
+    const inp = document.getElementById('chat-input');
+    const saved = inp?.value;
+    const focused = document.activeElement === inp;
+    log.innerHTML = renderChatLog();
+    log.scrollTop = log.scrollHeight;
+    // 사용자가 그사이 입력한 값만 보존한다. submit() 이 보낸 직후 비운 값은
+    // state.chatDirty 로 구분해 되살리지 않는다(이중 전송 방지).
+    if (inp && saved != null && !state.chatDirty) inp.value = saved;
+    state.chatDirty = false;
+    if (focused && inp) inp.focus();
+    // 음성 상태는 voiceCall 이 들고 있으므로 다시 그린다(버튼은 이벤트가 살아있다).
+    const note = document.getElementById('voice-note');
+    if (note && state.voiceNote) note.textContent = state.voiceNote;
+    return;
+  }
+  viewEl.dataset.route = state.route;
+  viewEl.innerHTML = VIEWS[state.route]();
   if (state.route === 'chat') {
-    const log = $('#chat-log');
-    if (log) log.scrollTop = log.scrollHeight;
+    const l = $('#chat-log');
+    if (l) l.scrollTop = l.scrollHeight;
   }
   bindViewEvents();
 }
@@ -460,7 +488,13 @@ function bindViewEvents() {
   const input = $('#chat-input', view);
   const send = $('#btn-send', view);
   if (input && send) {
-    const submit = () => sendChat(input.value);
+    const submit = () => {
+      const v = input.value;
+      if (!v.trim()) return;
+      state.chatDirty = true;           // render() 가 이 빈 값을 되살리지 않게
+      input.value = '';
+      sendChat(v);
+    };
     send.addEventListener('click', submit);
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
   }
@@ -555,6 +589,29 @@ async function sendChat(text) {
     setKillSwitch(true);
   }
 
+  // moltis 에이전트가 설정되어 있으면 그쪽으로 보낸다(도구 실행·추론 가능).
+  // 설정이 없으면 기존 백엔드 채팅으로 폴백한다.
+  if (config.agentBase) {
+    if (!state.agent) state.agent = new MoltisAgent({ baseUrl: config.agentBase });
+    // 답변은 delta 조각으로 흘러온다. 화면에는 마지막 말풍선을 실시간으로 채운다.
+    const replyIdx = state.chatLog.push({ role: 'bot', text: '', pending: true }) - 1;
+    render();
+    try {
+      const { reply } = await state.agent.send(t, {
+        onDelta: (chunk) => {
+          state.chatLog[replyIdx].text += chunk;
+          render();
+        },
+      });
+      state.chatLog[replyIdx] = { role: 'bot', text: reply || state.chatLog[replyIdx].text };
+    } catch (err) {
+      state.chatLog.length = replyIdx;      // 빈 말풍선 제거
+      state.chatLog.push({ role: 'error', text: agentError(err) });
+    }
+    render();
+    return;
+  }
+
   try {
     const res = await api.chat(t, state.sessionId);
     state.sessionId = res.session_id;
@@ -564,6 +621,13 @@ async function sendChat(text) {
     state.chatLog.push({ role: 'error', text: friendlyError(err) });
   }
   render();
+}
+
+// 에이전트 오류는 이미 사람이 읽을 문장이므로 그대로 쓰되, 내부 정보는 걸러낸다.
+function agentError(err) {
+  const raw = String(err?.message || '');
+  if (/^AI /.test(raw)) return raw;
+  return 'AI 에이전트 요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.';
 }
 
 // 오류를 사용자에게 보여줄 문장으로 정리한다.
