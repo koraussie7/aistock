@@ -17,6 +17,7 @@ import logging
 import sys
 import time
 import uuid
+from datetime import timedelta
 from pathlib import Path
 
 from fastapi import FastAPI, Header, HTTPException
@@ -74,7 +75,9 @@ def _issue_token(room_name: str, identity: str, ttl_seconds: int) -> str:
         api.AccessToken(settings.livekit.api_key, settings.livekit.api_secret)
         .with_identity(identity)
         .with_name(identity)
-        .with_ttl(ttl_seconds)
+        # livekit-api 2.x 의 with_ttl() 은 timedelta 를 받는다. 정수를 넘기면
+        # to_jwt() 안에서 `datetime + int` 로 터져 500 이 된다.
+        .with_ttl(timedelta(seconds=ttl_seconds))
         .with_grants(
             api.VideoGrants(
                 room_join=True,

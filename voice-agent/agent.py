@@ -266,9 +266,26 @@ def _build_llm(settings: Settings):
         # 실시간 모델: 턴 감지/barge-in 을 모델이 직접 처리한다.
         from livekit.plugins import openai as lk_openai
 
+        kwargs = {}
+        if settings.models.llm_base_url:
+            kwargs["base_url"] = settings.models.llm_base_url
+        if settings.models.llm_api_key:
+            kwargs["api_key"] = settings.models.llm_api_key
         return lk_openai.realtime.RealtimeModel(
             model=settings.models.llm_model.split("/", 1)[-1],
             voice="alloy",
+            **kwargs,
+        )
+    # OPENROUTER_API_KEY / LLM_BASE_URL 이 설정되어 있으면 그 엔드포인트로 호출한다.
+    # inference 게이트웨이는 LiveKit 클라우드 키를 전제로 하므로, 사용자가 가진
+    # OpenAI 호환 키로도 음성 대화가 되도록 base_url/api_key 를 그대로 넘긴다.
+    if settings.models.llm_base_url or settings.models.llm_api_key:
+        from livekit.plugins import openai as lk_openai
+
+        return lk_openai.LLM(
+            model=settings.models.llm_model.split("/", 1)[-1],
+            base_url=settings.models.llm_base_url or None,
+            api_key=settings.models.llm_api_key or None,
         )
     return inference.LLM(settings.models.llm_model)
 

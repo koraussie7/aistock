@@ -288,6 +288,25 @@ button { cursor: pointer; border: none; background: none; }
   flex: 0 0 auto; white-space: nowrap; padding-left: 18px; padding-right: 18px;
 }
 
+/* ── 음성 대화 ────────────────────────────────────── */
+.voice-row { flex: 0 0 auto; padding-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+.btn-voice {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  width: 100%; white-space: nowrap;
+  background: var(--bg-elev2); color: var(--fg);
+  border: 1px solid var(--line-soft);
+}
+.btn-voice .voice-ico { font-size: 10px; line-height: 1; color: var(--down); }
+.btn-voice.voice-on {
+  background: rgba(22,199,132,.14); color: var(--up); border-color: rgba(22,199,132,.4);
+}
+.btn-voice.voice-on .voice-ico { color: var(--up); }
+.btn-voice:disabled { opacity: .6; cursor: default; }
+.voice-note {
+  margin: 0; text-align: center; font-size: 12px; line-height: 1.5;
+  color: var(--fg-mute);
+}
+
 /* ── 토스트 ───────────────────────────────────────── */
 .toast {
   /* 하단 탭바 위에 띄운다. 채팅 입력창은 그 위에 있으므로

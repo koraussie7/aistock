@@ -2,6 +2,7 @@
 // 빌드 단계 없는 ES 모듈 SPA. 해시 라우팅.
 
 import { api, config, demo, ApiError } from './api.js';
+import { VoiceCall } from './voice.js';
 
 // ── 상태 ─────────────────────────────────────────────────
 const state = {
@@ -345,6 +346,40 @@ function viewStrategy() {
   `;
 }
 
+// ── 음성 대화 ─────────────────────────────────────────────
+// 텍스트 채팅과 별개로 LiveKit 룸에 참여해 마이크로 대화한다.
+let voiceCall = null;
+
+function voiceUi() {
+  const on = voiceCall?.connected;
+  const connecting = voiceCall?.busy;
+  const label = connecting ? '연결 중…' : on ? '음성 종료' : '음성 대화';
+  return `
+    <button id="btn-voice" class="btn btn-voice ${on ? 'voice-on' : ''}" aria-pressed="${on ? 'true' : 'false'}" ${connecting ? 'disabled' : ''}>
+      <span class="voice-ico">${on ? '\u25a0' : '\u25cf'}</span>
+      <span>${label}</span>
+    </button>
+    <p class="voice-note" id="voice-note">${on ? '마이크가 켜져 있습니다. 말씀하세요.' : '마이크로 AI 트레이딩 비서와 대화합니다.'}</p>`;
+}
+
+function setVoiceNote(text) {
+  const el = document.getElementById('voice-note');
+  if (el) el.textContent = text;
+}
+
+async function toggleVoice() {
+  if (!voiceCall) {
+    voiceCall = new VoiceCall({
+      apiBase: config.apiBase,
+      devSecret: () => config.devSecret,
+      onState: () => render(),
+      onMessage: (m) => setVoiceNote(m),
+    });
+  }
+  await voiceCall.toggle();
+  render();
+}
+
 // ── 뷰: 대화 ─────────────────────────────────────────────
 function viewChat() {
   const msgs = state.chatLog.length
@@ -362,6 +397,7 @@ function viewChat() {
         <input id="chat-input" class="input" type="text" placeholder="메시지를 입력하세요" autocomplete="off" />
         <button id="btn-send" class="btn btn-primary">전송</button>
       </div>
+      <div class="voice-row">${voiceUi()}</div>
     </div>
   `;
 }
@@ -428,6 +464,10 @@ function bindViewEvents() {
     send.addEventListener('click', submit);
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
   }
+
+  // 음성 대화
+  const voiceBtn = $('#btn-voice', view);
+  if (voiceBtn) voiceBtn.addEventListener('click', toggleVoice);
 }
 
 // ── 주문 확인 시트 ───────────────────────────────────────
