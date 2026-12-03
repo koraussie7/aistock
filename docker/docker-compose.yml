@@ -1,0 +1,99 @@
+services:
+  # ─────────────────────────────────────────────────────────────
+  # LiveKit Server — self-host 개발용
+  # 운영에서는 LiveKit Cloud 사용을 권장한다 (TURN/STUN/스케일링 자동).
+  # 기존 Ubuntu 서버 서비스와 충돌하지 않도록 별도 네트워크/포트를 쓴다.
+  # ─────────────────────────────────────────────────────────────
+  livekit:
+    image: livekit/livekit-server:v1.9
+    container_name: at-livekit
+    command: --dev --bind 0.0.0.0
+    environment:
+      # --dev 모드는 devkey/secret 을 사용한다. 운영에서는 config 파일로 교체.
+      LIVEKIT_KEYS: "devkey: secret"
+    ports:
+      - "127.0.0.1:7880:7880"       # WebSocket / HTTP API
+      - "127.0.0.1:7881:7881"       # RTC TCP
+      - "127.0.0.1:7882:7882/udp"   # RTC UDP
+    networks: [at-net]
+    restart: unless-stopped
+
+  # ─────────────────────────────────────────────────────────────
+  # LiveKit Agent — 음성 에이전트
+  # ─────────────────────────────────────────────────────────────
+  voice-agent:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.agent
+    container_name: at-voice-agent
+    env_file:
+      - ../.env
+    environment:
+      LIVEKIT_URL: ws://livekit:7880
+    depends_on:
+      livekit:
+        condition: service_started
+    command: ["python", "agent.py", "start"]
+    networks: [at-net]
+    restart: unless-stopped
+    # 오디오 모델 추론을 위해 CPU 여유를 둔다.
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2G
+
+  # ─────────────────────────────────────────────────────────────
+  # 텍스트 채팅 폴백 — 외부 접근 가능
+  # ─────────────────────────────────────────────────────────────
+  chat-server:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.agent
+    container_name: at-chat-server
+    env_file:
+      - ../.env
+    environment:
+      CHAT_SERVER_HOST: 0.0.0.0
+    command: ["python", "chat_server.py"]
+    ports:
+      - "127.0.0.1:8000:8000"
+    networks: [at-net]
+    restart: unless-stopped
+
+  # ─────────────────────────────────────────────────────────────
+  # LiveKit 토큰 발급 — 개발용
+  # ─────────────────────────────────────────────────────────────
+  token-server:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.agent
+    container_name: at-token-server
+    env_file:
+      - ../.env
+    environment:
+      CHAT_SERVER_HOST: 0.0.0.0
+      LIVEKIT_URL: ws://livekit:7880
+    command: ["python", "token_server.py"]
+    ports:
+      - "127.0.0.1:8001:8001"
+    networks: [at-net]
+    restart: unless-stopped
+
+  # ─────────────────────────────────────────────────────────────
+  # H5 테스트 클라이언트 — 정적 파일
+  # ─────────────────────────────────────────────────────────────
+  web:
+    image: nginx:1.27-alpine
+    container_name: at-web
+    volumes:
+      - ../dashboard/web:/usr/share/nginx/html:ro
+    ports:
+      - "127.0.0.1:8080:80"
+    networks: [at-net]
+    restart: unless-stopped
+
+networks:
+  at-net:
+    name: at-net
+    driver: bridge

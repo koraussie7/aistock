@@ -1,0 +1,56 @@
+# PHASE 2 — QuantDinger MCP 서비스 (조회 전용)
+#
+# 왜 별도 compose 파일인가?
+#   1. QuantDinger 본체는 자체 docker-compose.ghcr.yml 로 운영한다 (upstream 유지보수).
+#      우리가 그것을 수정하지 않는다 → "기존 서비스에 영향 금지" 원칙.
+#   2. quantdinger-mcp 는 livekit-agents 와 Python 의존성이 충돌한다.
+#      (livekit-agents[mcp] → mcp>=2.2,<3 / quantdinger-mcp → mcp>=1.28,<1.29)
+#      따라서 별도 컨테이너에서 실행하고 streamable-http 로 연결한다.
+#
+# 사용법:
+#   cd docker
+#   docker compose -f docker-compose.quantdinger.yml up -d --build
+#
+# 전제:
+#   - QuantDinger 본체가 실행 중이고 8888 포트에서 응답해야 한다.
+#   - .env 에 QUANTDINGER_AGENT_TOKEN (voice-readonly) 이 있어야 한다.
+#   - MCP_AUTH_TOKEN 은 Agent Gateway 토큰과 반드시 달라야 한다.
+
+services:
+  quantdinger-mcp:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.mcp
+    container_name: at-quantdinger-mcp
+    env_file:
+      - ../.env
+    environment:
+      # Agent Gateway 주소 (QuantDinger 본체)
+      QUANTDINGER_BASE_URL: ${QUANTDINGER_BASE_URL:-http://host.docker.internal:8888}
+      QUANTDINGER_AGENT_TOKEN: ${QUANTDINGER_AGENT_TOKEN:?voice-readonly 토큰 필요}
+      # MCP 리스너 자체 인증 (Agent Gateway 토큰과 달라야 함)
+      QUANTDINGER_MCP_TRANSPORT: streamable-http
+      QUANTDINGER_MCP_HOST: 0.0.0.0
+      QUANTDINGER_MCP_PORT: "7800"
+      QUANTDINGER_MCP_AUTH_TOKEN: ${QUANTDINGER_MCP_AUTH_TOKEN:?별도 MCP auth 토큰 필요}
+      QUANTDINGER_TIMEOUT_S: "30"
+    ports:
+      # 기본은 루프백에만 노출. 에이전트가 같은 호스트에 있으면 충분하다.
+      - "127.0.0.1:7800:7800"
+    extra_hosts:
+      # macOS/Windows 에서 호스트의 QuantDinger(8888) 에 접근하기 위함
+      - "host.docker.internal:host-gateway"
+    networks: [at-net]
+    restart: unless-stopped
+    healthcheck:
+      # MCP 는 프로토콜 핸드셰이크가 필요하므로 TCP 연결만 확인한다.
+      test: ["CMD-SHELL", "python -c \"import socket,sys; s=socket.socket(); s.settimeout(2); sys.exit(0 if s.connect_ex(('127.0.0.1',7800))==0 else 1)\""]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+networks:
+  at-net:
+    name: at-net
+    external: true   # voice-agent 스택과 같은 네트워크를 공유한다.

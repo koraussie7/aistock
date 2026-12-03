@@ -1,0 +1,42 @@
+# voice-agent / chat-server / token-server 공용 이미지
+# 이 프로젝트 전용이며 기존 Ubuntu 서버의 이미지와 공유하지 않는다.
+FROM python:3.13-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    UV_SYSTEM_PYTHON=0
+
+# 오디오 관련 런타임 라이브러리 (webrtc 플러그인 대비)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# uv 로 의존성 설치 (lock 재현성)
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+
+WORKDIR /app
+
+# 의존성 먼저 (레이어 캐시)
+COPY voice-agent/pyproject.toml ./voice-agent/pyproject.toml
+RUN uv venv /app/voice-agent/.venv --python python3.13 && \
+    cd voice-agent && uv pip install --python .venv/bin/python . pytest
+
+# 소스
+COPY config/ ./config/
+COPY voice-agent/ ./voice-agent/
+COPY config/agent-tokens.yaml ./config/agent-tokens.yaml
+
+ENV PATH="/app/voice-agent/.venv/bin:$PATH" \
+    PYTHONPATH="/app:/app/voice-agent"
+
+WORKDIR /app/voice-agent
+
+# 비루트 실행 (QuantDinger 운영 overlay 와 동일한 원칙)
+RUN useradd --uid 10001 --create-home agent && chown -R 10001:10001 /app
+USER 10001
+
+EXPOSE 8000 8001
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD curl -fsS http://127.0.0.1:8000/health || exit 1

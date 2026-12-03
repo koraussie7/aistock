@@ -1,0 +1,236 @@
+# AI Trading Agent V1.2 — Agent Token 정책 (PHASE 2 개정)
+#
+# 명세서 §5 정의 + quantdinger-mcp 0.6.0 의 실제 도구 목록 반영.
+#
+# ⚠️ PHASE 1 의 임시 도구 이름(get_quote, get_account 등)은 실제와 달랐다.
+#    본 파일은 quantdinger_mcp/server.py 의 MCP_TOOL_NAMES(59개) 를 직접 열람해
+#    실제 이름으로 교정한 PHASE 2 버전이다. (docs/phase-2-mcp.md §2 참고)
+#
+# 주의: 이 파일은 "정책 정의" 이며 실제 토큰 값이 아니다.
+#       실제 토큰은 서버 vault(또는 chmod 600 .env)에만 보관한다.
+
+version: "1.2.2"
+
+# quantdinger-mcp 0.6.0 이 실제로 노출하는 도구 전체 (총 59개)
+# 출처: quantdinger_mcp/server.py > MCP_TOOL_NAMES
+all_mcp_tools:
+  - whoami
+  - check_health
+  - list_markets
+  - search_symbols
+  - get_klines
+  - get_price
+  - list_strategies
+  - get_strategy
+  - runtime_overview
+  - stop_strategy
+  - place_quick_order
+  - emergency_stop_trading
+  - list_jobs
+  - get_job
+  - cancel_job
+  - wait_for_job
+  - stream_job_until_done
+  - get_indicator_authoring_contract
+  - validate_indicator_code
+  - save_indicator
+  - link_indicator_config
+  - list_indicators
+  - get_indicator
+  - create_strategy
+  - update_strategy
+  - get_strategy_authoring_contract
+  - list_strategy_templates
+  - compile_strategy_code
+  - list_strategy_sources
+  - get_strategy_source
+  - save_strategy_source
+  - list_strategy_source_versions
+  - restore_strategy_source_version
+  - submit_backtest
+  - list_portfolio_positions
+  - list_paper_orders
+  - cancel_open_paper_orders
+  - list_universes
+  - get_universe
+  - list_universe_members
+  - list_factors
+  - get_factor
+  - list_watchlist
+  - add_watchlist
+  - remove_watchlist
+  - list_trading_accounts
+  - get_account_snapshot
+  - list_account_positions
+  - list_strategy_positions
+  - list_strategy_trades
+  - list_strategy_pending_orders
+  - list_agent_quick_trades
+  - list_signal_alerts
+  - create_signal_alert
+  - update_signal_alert
+  - set_signal_alert_status
+  - delete_signal_alert
+  - run_signal_alert
+
+# quantdinger_mcp/tool_contract.py > WRITE_TOOLS — 변경/부수효과가 있는 도구
+write_tools:
+  - stop_strategy
+  - place_quick_order
+  - emergency_stop_trading
+  - cancel_job
+  - save_indicator
+  - link_indicator_config
+  - create_strategy
+  - update_strategy
+  - save_strategy_source
+  - restore_strategy_source_version
+  - submit_backtest
+  - cancel_open_paper_orders
+  - add_watchlist
+  - remove_watchlist
+  - create_signal_alert
+  - update_signal_alert
+  - set_signal_alert_status
+  - delete_signal_alert
+  - run_signal_alert
+
+tokens:
+  - name: voice-readonly
+    scopes: [R]
+    purpose: "일상 조회, 시장 요약"
+    issued_when: "가입 즉시 (기본)"
+    issued_in_phase: 2
+    default_for_session: true
+    # ── PHASE 2 에서 실제 사용하는 도구 (읽기 전용, 16개) ──
+    # LiveKit MCP 클라이언트의 allowed_tools 에 그대로 넣어 2차 방어한다.
+    # 서버 측 scope 강제는 QuantDinger Agent Gateway 가 담당.
+    allowed_tools:
+      # 신원/상태
+      - whoami
+      - check_health
+      # 시장 데이터
+      - list_markets
+      - search_symbols
+      - get_klines
+      - get_price
+      # 관심종목 조회
+      - list_watchlist
+      # 전략 조회 (읽기)
+      - list_strategies
+      - get_strategy
+      - list_strategy_templates
+      - list_strategy_sources
+      - get_strategy_source
+      # 계좌/포지션/주문 조회
+      - list_trading_accounts
+      - get_account_snapshot
+      - list_account_positions
+      - list_portfolio_positions
+      - list_strategy_positions
+      - list_strategy_trades
+      - list_strategy_pending_orders
+      - list_paper_orders
+      - list_agent_quick_trades
+      # 리서치 유니버스/팩터 (조회)
+      - list_universes
+      - get_universe
+      - list_universe_members
+      - list_factors
+      - get_factor
+      # 알림 조회
+      - list_signal_alerts
+    forbidden_tools:
+      - stop_strategy
+      - place_quick_order
+      - emergency_stop_trading
+      - cancel_job
+      - save_indicator
+      - link_indicator_config
+      - create_strategy
+      - update_strategy
+      - save_strategy_source
+      - restore_strategy_source_version
+      - submit_backtest
+      - cancel_open_paper_orders
+      - add_watchlist
+      - remove_watchlist
+      - create_signal_alert
+      - update_signal_alert
+      - set_signal_alert_status
+      - delete_signal_alert
+      - run_signal_alert
+
+  - name: voice-strategy
+    scopes: [R, W, B]
+    purpose: "전략 생성 및 백테스트"
+    issued_when: "사용자 승인 후"
+    issued_in_phase: 3
+    default_for_session: false
+    allowed_tools:
+      - "*"
+    forbidden_tools:
+      # 거래성 도구는 여전히 금지 (PHASE 4/8 이전)
+      - place_quick_order
+      - emergency_stop_trading
+      - cancel_open_paper_orders
+      - stop_strategy
+
+  - name: voice-paper
+    scopes: [R, W, B, T]
+    purpose: "모의매매"
+    issued_when: "사용자 승인 후"
+    issued_in_phase: 4
+    default_for_session: false
+    force_flags:
+      paper_only: true
+    allowed_tools:
+      - "*"
+    forbidden_tools:
+      - emergency_stop_trading   # 반드시 사용자 확인 하에 별도 처리
+
+  - name: voice-live
+    scopes: [T]
+    purpose: "실거래"
+    issued_when: "PHASE 8, 사용자 명시적 재승인 후에만"
+    issued_in_phase: 8
+    default_for_session: false
+    force_flags:
+      requires_risk_engine: true
+      requires_user_approval_per_order: true
+      requires_audit_log: true
+    allowed_tools:
+      - place_quick_order
+      - list_portfolio_positions
+      - list_paper_orders
+      - get_account_snapshot
+    forbidden_tools:
+      - "*withdraw*"
+      - "*transfer*"
+
+# ─────────────────────────────────────────────────────────────
+# 승격(escalation) 규칙
+# ─────────────────────────────────────────────────────────────
+escalation:
+  session_starts_with: voice-readonly
+  per_task: true
+  max_ttl_seconds: 900
+  requires_explicit_user_consent: true
+  consent_channels: [voice, dashboard]
+  auto_revoke_on:
+    - session_end
+    - task_complete
+    - kill_switch_activated
+    - risk_engine_denied
+
+# ─────────────────────────────────────────────────────────────
+# 불변식 (위반 시 PHASE 게이트 실패)
+# ─────────────────────────────────────────────────────────────
+invariants:
+  - "voice-live 토큰은 PHASE 8 이전 발급 금지"
+  - "voice-paper 토큰으로 실거래 주문 금지 (paper_only)"
+  - "어떤 토큰도 출금/이체 권한을 갖지 않는다"
+  - "GPT 프로세스는 브로커 API secret 을 받지 않는다"
+  - "모든 주문성 호출은 Risk Engine 통과 후에만 실행된다"
+  - "place_quick_order 는 confirm_order=true, live 토큰은 confirm_live_trading=true 필요"
+  - "모든 W/B/N/T 도구는 호출자가 생성한 idempotency_key 필수"

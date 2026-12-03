@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="ko">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>AI Trading Agent V1.2 — PHASE 1 테스트</title>
+  <style>
+    :root {
+      color-scheme: dark;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
+        "Pretendard", "Noto Sans KR", sans-serif;
+      background: #0d1117;
+      color: #e6edf3;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      padding: 12px 16px;
+      border-bottom: 1px solid #21262d;
+      flex: 0 0 auto;
+    }
+
+    header h1 {
+      font-size: 15px;
+      margin: 0 0 4px;
+      font-weight: 600;
+    }
+
+    header .sub {
+      font-size: 12px;
+      color: #8b949e;
+    }
+
+    .pill {
+      display: inline-block;
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 10px;
+      background: #21262d;
+      color: #8b949e;
+      margin-right: 6px;
+    }
+
+    .pill.on {
+      background: #1f6feb33;
+      color: #79c0ff;
+    }
+
+    .pill.live {
+      background: #23863633;
+      color: #3fb950;
+    }
+
+    #log {
+      flex: 1 1 auto;
+      overflow-y: auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .msg {
+      max-width: 85%;
+      padding: 10px 14px;
+      border-radius: 16px;
+      font-size: 15px;
+      line-height: 1.45;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .msg.user {
+      align-self: flex-end;
+      background: #1f6feb;
+      color: #fff;
+      border-bottom-right-radius: 4px;
+    }
+
+    .msg.bot {
+      align-self: flex-start;
+      background: #21262d;
+      border-bottom-left-radius: 4px;
+    }
+
+    .msg.sys {
+      align-self: center;
+      background: transparent;
+      color: #8b949e;
+      font-size: 12px;
+    }
+
+    .msg.alert {
+      align-self: center;
+      background: #f8514922;
+      color: #ff7b72;
+      border: 1px solid #f8514966;
+      font-weight: 600;
+    }
+
+    footer {
+      flex: 0 0 auto;
+      padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+      border-top: 1px solid #21262d;
+      background: #0d1117;
+    }
+
+    .row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    button {
+      font: inherit;
+      font-size: 14px;
+      border-radius: 10px;
+      border: 1px solid #30363d;
+      background: #21262d;
+      color: #e6edf3;
+      padding: 10px 14px;
+      cursor: pointer;
+    }
+
+    button:active {
+      opacity: .7;
+    }
+
+    button:disabled {
+      opacity: .4;
+      cursor: not-allowed;
+    }
+
+    #btn-connect {
+      background: #238636;
+      border-color: #2ea043;
+      color: #fff;
+      flex: 1;
+    }
+
+    #btn-mic.on {
+      background: #1f6feb;
+      border-color: #388bfd;
+    }
+
+    #btn-kill {
+      background: #da3633;
+      border-color: #f85149;
+      color: #fff;
+    }
+
+    input[type="text"] {
+      flex: 1;
+      font: inherit;
+      font-size: 15px;
+      padding: 11px 14px;
+      border-radius: 10px;
+      border: 1px solid #30363d;
+      background: #161b22;
+      color: #e6edf3;
+      min-width: 0;
+    }
+
+    input:focus,
+    button:focus-visible {
+      outline: 2px solid #1f6feb;
+      outline-offset: 1px;
+    }
+
+    .note {
+      font-size: 11px;
+      color: #6e7681;
+      margin-top: 6px;
+      line-height: 1.4;
+    }
+  </style>
+</head>
+
+<body>
+  <header>
+    <h1>AI Trading Agent V1.2 · PHASE 1</h1>
+    <div class="sub">
+      <span class="pill" id="pill-conn">연결 안됨</span>
+      <span class="pill" id="pill-mode">텍스트</span>
+      <span class="pill" id="pill-kill" hidden>긴급정지</span>
+    </div>
+  </header>
+
+  <div id="log">
+    <div class="msg sys">PHASE 1 — 대화만 가능합니다. 시세 조회·주문·백테스트는 아직 연결되지 않았습니다.</div>
+  </div>
+
+  <footer>
+    <div class="row">
+      <button id="btn-connect">음성 연결</button>
+      <button id="btn-mic" disabled>🎤 마이크 끔</button>
+      <button id="btn-kill" title="긴급 정지">긴급정지</button>
+    </div>
+    <div class="row">
+      <input type="text" id="txt" placeholder="텍스트로 입력… (엔터)" autocomplete="off" />
+      <button id="btn-send">전송</button>
+    </div>
+    <div class="note">
+      음성은 LiveKit 서버가 필요합니다. 서버가 없으면 텍스트 채팅만으로 테스트하세요.<br />
+      API 엔드포인트: <span id="ep-chat"></span>
+    </div>
+  </footer>
+
+  <script type="module">
+    // ─────────────────────────────────────────────────────────────
+    // 설정: 배포 시 실제 주소로 교체
+    // ─────────────────────────────────────────────────────────────
+    const CONFIG = {
+      chatBase: localStorage.getItem("chatBase") || "http://127.0.0.1:8000",
+      tokenBase: localStorage.getItem("tokenBase") || "http://127.0.0.1:8001",
+      devSecret: localStorage.getItem("devSecret") || "change-me-in-production",
+    };
+
+    const $ = (id) => document.getElementById(id);
+    const log = $("log");
+    const txt = $("txt");
+    document.getElementById("ep-chat").textContent = CONFIG.chatBase + "/chat";
+
+    let sessionId = null;
+    let room = null;
+    let wsConn = null;
+
+    function addMsg(text, kind = "bot") {
+      const el = document.createElement("div");
+      el.className = `msg ${kind}`;
+      el.textContent = text;
+      log.appendChild(el);
+      log.scrollTop = log.scrollHeight;
+      return el;
+    }
+
+    function setKillPill(active) {
+      const p = $("pill-kill");
+      p.hidden = !active;
+      // 배너는 한 번만 표시한다 (서버 응답과 로컬 감지가 중복 호출되어도).
+      const existing = document.getElementById("kill-banner");
+      if (active && !existing) {
+        const el = addMsg("⚠ 긴급 정지 활성", "alert");
+        el.id = "kill-banner";
+      } else if (!active && existing) {
+        existing.remove();
+      }
+    }
+
+    // ── 텍스트 채널 (HTTP) ──────────────────────────────────────
+    async function sendText() {
+      const text = txt.value.trim();
+      if (!text) return;
+      txt.value = "";
+      addMsg(text, "user");
+
+      // 긴급 정지는 네트워크 없이도 최소한 로컬에서 표시
+      if (/긴급\s*정지|킬\s*스위치|전부\s*중지|모든\s*거래\s*멈춰/.test(text)) {
+        setKillPill(true);
+      }
+
+      try {
+        const res = await fetch(CONFIG.chatBase + "/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ session_id: sessionId, text }),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({ detail: res.statusText }));
+          addMsg(`오류: ${err.detail}`, "sys");
+          return;
+        }
+        const data = await res.json();
+        sessionId = data.session_id;
+        addMsg(data.reply_text, "bot");
+        setKillPill(data.kill_switch_active);
+      } catch (e) {
+        addMsg(`연결 실패: ${e.message}`, "sys");
+      }
+    }
+
+    $("btn-send").addEventListener("click", sendText);
+    txt.addEventListener("keydown", (e) => { if (e.key === "Enter") sendText(); });
+
+    // ── 긴급정지 버튼 ───────────────────────────────────────────
+    $("btn-kill").addEventListener("click", async () => {
+      txt.value = "";
+      addMsg("긴급 정지 (버튼)", "user");
+      setKillPill(true);
+      try {
+        const res = await fetch(CONFIG.chatBase + "/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ session_id: sessionId, text: "긴급 정지" }),
+        });
+        const data = await res.json();
+        sessionId = data.session_id;
+        addMsg(data.reply_text, "bot");
+      } catch (e) {
+        addMsg(`연결 실패: ${e.message} (로컬 표시만 됨)`, "sys");
+      }
+      if (room) room.localParticipant?.setMicrophoneEnabled(false);
+      $("btn-mic").classList.remove("on");
+      $("btn-mic").textContent = "🎤 마이크 끔";
+    });
+
+    // ── 음성 채널 (LiveKit) ─────────────────────────────────────
+    async function connectVoice() {
+      if (room) { await disconnectVoice(); return; }
+      const btn = $("btn-connect");
+      btn.disabled = true;
+      btn.textContent = "연결 중…";
+      try {
+        const res = await fetch(CONFIG.tokenBase + "/token", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Dev-Secret": CONFIG.devSecret },
+          body: JSON.stringify({ ttl_seconds: 3600 }),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({ detail: res.statusText }));
+          throw new Error(err.detail);
+        }
+        const { url, token, room_name } = await res.json();
+
+        const { Room, RoomEvent } = await import("https://cdn.jsdelivr.net/npm/livekit-client@2/+esm");
+        room = new Room({ adaptiveStream: true, dynacast: true });
+
+        room.on(RoomEvent.Connected, () => {
+          $("pill-conn").textContent = `연결됨: ${room_name}`;
+          $("pill-conn").classList.add("live");
+          $("pill-mode").textContent = "음성";
+          $("pill-mode").classList.add("on");
+          $("btn-mic").disabled = false;
+          btn.textContent = "연결 해제";
+        });
+        room.on(RoomEvent.Disconnected, () => {
+          $("pill-conn").textContent = "연결 끊김";
+          $("pill-conn").classList.remove("live");
+          $("btn-mic").disabled = true;
+          btn.textContent = "음성 연결";
+          addMsg("음성 연결이 끊겼습니다. 텍스트 채팅은 계속 사용할 수 있습니다.", "sys");
+          room = null;
+        });
+        room.on(RoomEvent.TrackSubscribed, (track, pub, participant) => {
+          if (track.kind === "audio") {
+            const el = track.attach();
+            el.autoplay = true;
+            document.body.appendChild(el);
+            el.play().catch(() => addMsg("오디오 자동재생이 차단되었습니다. 화면을 한 번 탭하세요.", "sys"));
+          }
+        });
+        room.on(RoomEvent.TranscriptionReceived, (segments, participant) => {
+          const text = segments.map((s) => s.text).join("");
+          if (!text) return;
+          addMsg(text, participant?.isLocal ? "user" : "bot");
+        });
+
+        await room.connect(url, token);
+        await room.localParticipant.setMicrophoneEnabled(true);
+        $("btn-mic").classList.add("on");
+        $("btn-mic").textContent = "🎤 마이크 켬";
+      } catch (e) {
+        addMsg(`음성 연결 실패: ${e.message}`, "sys");
+        addMsg("LiveKit 서버 없이 테스트하려면 텍스트 입력을 사용하세요.", "sys");
+        $("pill-conn").textContent = "연결 안됨";
+        btn.textContent = "음성 연결";
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function disconnectVoice() {
+      if (!room) return;
+      await room.disconnect();
+      room = null;
+      $("btn-connect").textContent = "음성 연결";
+      $("btn-mic").disabled = true;
+      $("btn-mic").classList.remove("on");
+      $("btn-mic").textContent = "🎤 마이크 끔";
+      $("pill-conn").textContent = "연결 안됨";
+      $("pill-conn").classList.remove("live");
+      $("pill-mode").textContent = "텍스트";
+      $("pill-mode").classList.remove("on");
+    }
+
+    $("btn-connect").addEventListener("click", connectVoice);
+
+    $("btn-mic").addEventListener("click", async () => {
+      if (!room) return;
+      const on = $("btn-mic").classList.contains("on");
+      await room.localParticipant.setMicrophoneEnabled(!on);
+      $("btn-mic").classList.toggle("on", !on);
+      $("btn-mic").textContent = on ? "🎤 마이크 끔" : "🎤 마이크 켬";
+    });
+
+    // WebSocket 폴백(선택): HTTP 가 막힌 환경에서
+    window.__wsFallback = async function (text) {
+      if (!wsConn) {
+        wsConn = new WebSocket(CONFIG.chatBase.replace(/^http/, "ws") + "/ws/chat");
+        await new Promise((r) => (wsConn.onopen = r));
+      }
+      wsConn.send(JSON.stringify({ text }));
+    };
+  </script>
+</body>
+
+</html>

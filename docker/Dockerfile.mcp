@@ -1,0 +1,25 @@
+# quantdinger-mcp 전용 이미지.
+# livekit-agents 와 의존성이 충돌하므로(둘 다 'mcp' 패키지의 다른 메이저 버전 요구)
+# 이 이미지는 quantdinger-mcp 만 설치한다. 에이전트와 절대 합치지 않는다.
+FROM python:3.13-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1
+
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# 버전 고정: quantdinger-mcp 0.6.0 (2026-12 확인)
+RUN pip install --no-cache-dir "quantdinger-mcp==0.6.0"
+
+# 비루트 실행
+RUN useradd --uid 10002 --create-home mcp
+USER 10002
+
+EXPOSE 7800
+
+# 기본 transport 는 streamable-http (compose 에서 지정)
+ENTRYPOINT ["python", "-m", "quantdinger_mcp.server"]
