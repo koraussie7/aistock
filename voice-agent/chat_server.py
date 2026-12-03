@@ -49,6 +49,17 @@ app.add_middleware(
 MAX_SESSIONS = 100
 MAX_TURNS = 40
 
+# LLM 키 없이도 동작하는 응답.
+#
+# 키가 없을 때 503 + ".env 의 OPENAI_API_KEY 를 확인하세요" 로 끝내면, 사용자는
+# 아무것도 할 수 없는 오류만 보게 된다. 대화 탭은 조회·모의매매와 같은 화면의
+# 일부이므로, 키 없이도 무엇이 가능한지 알려주는 응답을 돌려준다.
+NO_KEY_REPLY = (
+    "AI 대화 기능은 언어 모델 키 없이 실행 중입니다. "
+    "조회·모의매매·전략 화면은 정상적으로 사용할 수 있으며, "
+    "'긴급 정지'와 '긴급 정지 해제' 명령도 키 없이 동작합니다."
+)
+
 # session_id -> list[{"role","content","ts"}]
 _sessions: "OrderedDict[str, list[dict]]" = OrderedDict()
 
@@ -101,7 +112,15 @@ async def generate_reply(history: list[dict], user_text: str) -> str:
     if model.startswith("openai/"):
         from livekit.plugins import openai as lk_openai  # noqa: PLC0415
 
-        llm = lk_openai.LLM(model=model.split("/", 1)[-1])
+        # OPENROUTER_API_KEY / LLM_BASE_URL 이 설정되어 있으면 OpenAI 호환
+        # 엔드포인트(OpenRouter 등)로 호출한다. base_url 을 넘기지 않으면 항상
+        # api.openai.com 으로 가서 OpenRouter 키가 있어도 인증이 실패한다.
+        kwargs = {}
+        if settings.models.llm_base_url:
+            kwargs["base_url"] = settings.models.llm_base_url
+        if settings.models.llm_api_key:
+            kwargs["api_key"] = settings.models.llm_api_key
+        llm = lk_openai.LLM(model=model.split("/", 1)[-1], **kwargs)
     else:
         from livekit.agents import inference  # noqa: PLC0415
 
@@ -158,15 +177,30 @@ async def chat(payload: ChatIn) -> ChatOut:
         )
 
     # 3) 일반 대화
+    # 키가 설정되지 않았다면 LLM 을 호출하지 않는다. 호출해서 실패시키면 사용자에게는
+    # 원인을 알 수 없는 503 만 남는다. 키 없이 도는 것은 이 배포의 정상 상태일 수 있으므로,
+    # 무엇이 가능한지 안내하고 200 으로 응답한다.
+    if not settings.models.has_openai:
+        reply = NO_KEY_REPLY
+        history.append({"role": "user", "content": text, "ts": time.time()})
+        history.append({"role": "assistant", "content": reply, "ts": time.time()})
+        if len(history) > MAX_TURNS * 2:
+            del history[: len(history) - MAX_TURNS * 2]
+        return ChatOut(
+            session_id=session_id,
+            reply_text=reply,
+            kill_switch_active=ks.is_active,
+            ts=time.time(),
+        )
     try:
         reply = await asyncio.wait_for(generate_reply(history, text), timeout=45)
     except asyncio.TimeoutError:
         raise HTTPException(status_code=504, detail="LLM 응답 시간 초과") from None
-    except Exception as exc:  # API 키 미설정 등
+    except Exception as exc:  # 키는 있으나 호출이 실패한 경우
         logger.exception("LLM 호출 실패")
         raise HTTPException(
             status_code=503,
-            detail=f"LLM 호출 실패: {exc}. .env 의 OPENAI_API_KEY 를 확인하세요.",
+            detail="AI 응답을 생성하지 못했습니다. 잠시 후 다시 시도해 주세요.",
         ) from exc
 
     history.append({"role": "user", "content": text, "ts": time.time()})

@@ -56,6 +56,10 @@ class ModelConfig:
     has_openai: bool
     has_deepgram: bool
     has_cartesia: bool
+    # OpenRouter 같은 OpenAI 호환 엔드포인트 오버라이드.
+    # 비어 있으면 지금까지처럼 OpenAI/LiveKit inference 를 그대로 쓴다.
+    llm_base_url: str = ""
+    llm_api_key: str = ""
 
 
 @dataclass(frozen=True)
@@ -142,9 +146,14 @@ def load_settings() -> Settings:
         tts_model=os.getenv("TTS_MODEL", "cartesia/sonic-3"),
         tts_voice_ko=os.getenv("TTS_VOICE_KO", ""),
         tts_language=os.getenv("TTS_LANGUAGE", "ko"),
-        has_openai=bool(os.getenv("OPENAI_API_KEY")),
+        has_openai=bool(os.getenv("OPENAI_API_KEY") or os.getenv("OPENROUTER_API_KEY")),
         has_deepgram=bool(os.getenv("DEEPGRAM_API_KEY")),
         has_cartesia=bool(os.getenv("CARTESIA_API_KEY")),
+        # OPENROUTER_API_KEY 가 있으면 OpenRouter 를 기본 OpenAI 호환 엔드포인트로 쓴다.
+        # LLM_BASE_URL 로 다른 엔드포인트를 직접 지정할 수도 있다.
+        llm_base_url=os.getenv("LLM_BASE_URL")
+        or ("https://openrouter.ai/api/v1" if os.getenv("OPENROUTER_API_KEY") else ""),
+        llm_api_key=os.getenv("LLM_API_KEY") or os.getenv("OPENROUTER_API_KEY", ""),
     )
     quantdinger = QuantDingerConfig(
         enabled=_bool("QUANTDINGER_ENABLED", False),
